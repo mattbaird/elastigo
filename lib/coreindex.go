@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Index adds or updates a typed JSON document in a specific index, making it searchable, creating an index
@@ -79,6 +80,8 @@ func GetIndexUrl(index string, _type string, id string, parentId string, version
 		e = errors.New("Can't specify id when _type is blank")
 		return
 	}
+	// Keep slashes in the type from starting a document ID segment.
+	_type = strings.Replace(_type, "/", "%2F", -1)
 	if len(_type) > 0 && len(id) > 0 {
 		partialURL = fmt.Sprintf("/%s/%s/%s", index, _type, id)
 	} else if len(_type) > 0 {
