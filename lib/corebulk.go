@@ -350,6 +350,16 @@ func (b *BulkIndexer) Send(buf *bytes.Buffer) error {
 	return nil
 }
 
+type bulkMetadata struct {
+	Index           string `json:"_index"`
+	Type            string `json:"_type"`
+	ID              string `json:"_id,omitempty"`
+	Parent          string `json:"_parent,omitempty"`
+	RetryOnConflict int    `json:"_retry_on_conflict,omitempty"`
+	TTL             string `json:"ttl,omitempty"`
+	Timestamp       string `json:"_timestamp,omitempty"`
+}
+
 // Given a set of arguments for index, type, id, data create a set of bytes that is formatted for bulkd index
 // http://www.elasticsearch.org/guide/reference/api/bulk.html
 func WriteBulkBytes(op string, index string, _type string, id, parent, ttl string, date *time.Time, data interface{}) ([]byte, error) {
@@ -358,43 +368,19 @@ func WriteBulkBytes(op string, index string, _type string, id, parent, ttl strin
 		return nil, errors.New(fmt.Sprintf("Operation '%s' is not yet supported", op))
 	}
 
-	// First line
-	buf := bytes.Buffer{}
-	buf.WriteString(fmt.Sprintf(`{"%s":{"_index":"`, op))
-	buf.WriteString(index)
-	buf.WriteString(`","_type":"`)
-	buf.WriteString(_type)
-	buf.WriteString(`"`)
-	if len(id) > 0 {
-		buf.WriteString(`,"_id":"`)
-		buf.WriteString(id)
-		buf.WriteString(`"`)
-	}
-
-	if len(parent) > 0 {
-		buf.WriteString(`,"_parent":"`)
-		buf.WriteString(parent)
-		buf.WriteString(`"`)
-	}
-
+	metadata := bulkMetadata{Index: index, Type: _type, ID: id, Parent: parent, TTL: ttl}
 	if op == "update" {
-		buf.WriteString(`,"_retry_on_conflict":3`)
-	}
-
-	if len(ttl) > 0 {
-		buf.WriteString(`,"ttl":"`)
-		buf.WriteString(ttl)
-		buf.WriteString(`"`)
+		metadata.RetryOnConflict = 3
 	}
 	if date != nil {
-		buf.WriteString(`,"_timestamp":"`)
-		buf.WriteString(strconv.FormatInt(date.UnixNano()/1e6, 10))
-		buf.WriteString(`"`)
+		metadata.Timestamp = strconv.FormatInt(date.UnixNano()/1e6, 10)
 	}
 
-	buf.WriteString(`}}`)
-	buf.WriteRune('\n')
-	//buf.WriteByte('\n')
+	var buf bytes.Buffer
+	// Encode writes the newline separating the action from the document.
+	if err := json.NewEncoder(&buf).Encode(map[string]bulkMetadata{op: metadata}); err != nil {
+		return nil, err
+	}
 	switch v := data.(type) {
 	case *bytes.Buffer:
 		io.Copy(&buf, v)
